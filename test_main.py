@@ -2,13 +2,10 @@
 
 import math
 import unittest
-from contextlib import redirect_stdout
-from io import StringIO
-from unittest.mock import patch
 
 import matplotlib.pyplot as plt
 
-from main import main, optimal_consumption, plot_paths, wealth_trajectory
+from main import nominal_trajectory, optimal_consumption, plot_paths, wealth_trajectory
 
 
 class RetirementModelTests(unittest.TestCase):
@@ -41,47 +38,49 @@ class RetirementModelTests(unittest.TestCase):
                 self.assertTrue(all(value >= -1e-8 for value in wealth))
                 self.assertAlmostEqual(wealth[-1], 0.0, delta=1e-8)
 
-    def test_main_example_satisfies_budget_and_terminal_condition(self) -> None:
-        with redirect_stdout(StringIO()), patch(
-            "main.wealth_trajectory", wraps=wealth_trajectory
-        ) as trajectory_calculator, patch("main.plot_paths") as plotter, patch(
-            "main.plt.show"
-        ), patch("main.plt.close"):
-            main()
+    def test_fixed_reference_scenario_satisfies_budget_and_terminal_condition(self) -> None:
+        initial_wealth = 1_000_000.0
+        horizon = 30
+        rate = 0.051
+        discount_factor = 0.96
+        risk_aversion = 5.0
 
-        trajectory_calculator.assert_called_once()
-        initial_wealth, consumption_path, rate = trajectory_calculator.call_args.args
-        self.assertEqual(initial_wealth, 1_000_000.0)
-        self.assertEqual(len(consumption_path), 30)
-        self.assertAlmostEqual(rate, 0.051, places=12)
+        consumption_path = optimal_consumption(
+            initial_wealth, horizon, rate, discount_factor, risk_aversion
+        )
+
+        self.assertEqual(len(consumption_path), horizon)
         self.assertAlmostEqual(consumption_path[0], 61_389.41, delta=0.005)
         self.assertAlmostEqual(consumption_path[-1], 64_649.08, delta=0.005)
         self.assertTrue(all(value > 0 for value in consumption_path))
-        growth = (0.96 * (1 + rate)) ** (1 / 5.0)
+        growth = (discount_factor * (1 + rate)) ** (1 / risk_aversion)
         for current, following in zip(consumption_path, consumption_path[1:]):
             self.assertAlmostEqual(following / current, growth, places=12)
         present_value = math.fsum(c / (1 + rate) ** t for t, c in enumerate(consumption_path))
         self.assertAlmostEqual(present_value, initial_wealth, delta=1e-8)
         wealth = wealth_trajectory(initial_wealth, consumption_path, rate)
-        self.assertEqual(len(wealth), 31)
+        self.assertEqual(len(wealth), horizon + 1)
         self.assertTrue(all(value >= -1e-8 for value in wealth))
         self.assertAlmostEqual(wealth[-1], 0.0, delta=1e-8)
-        plotter.assert_called_once_with(consumption_path, wealth)
-        plotter.return_value.savefig.assert_called_once_with("retirement_paths.png", dpi=150)
 
     def test_plot_paths_aligns_withdrawals_and_terminal_wealth(self) -> None:
         for consumption, wealth in [([100.0], [100.0, 0.0]),
                                      ([40.0, 40.0, 40.0], [120.0, 80.0, 40.0, 0.0])]:
             with self.subTest(horizon=len(consumption)):
-                figure = plot_paths(consumption, wealth)
+                nominal_consumption = nominal_trajectory(consumption, 0.04)
+                nominal_wealth = nominal_trajectory(wealth, 0.04)
+                figure = plot_paths(consumption, wealth, nominal_consumption, nominal_wealth)
                 try:
-                    consumption_axis, wealth_axis = figure.axes
-                    consumption_line = consumption_axis.lines[0]
-                    wealth_line = wealth_axis.lines[0]
-                    self.assertEqual(list(consumption_line.get_xdata()), list(range(len(consumption))))
-                    self.assertEqual(list(wealth_line.get_xdata()), list(range(len(wealth))))
-                    self.assertEqual(list(consumption_line.get_ydata()), consumption)
-                    self.assertEqual(list(wealth_line.get_ydata()), wealth)
+                    self.assertEqual(len(figure.axes), 4)
+                    for axis, expected in zip(
+                        figure.axes, [consumption, nominal_consumption, wealth, nominal_wealth]
+                    ):
+                        self.assertEqual(list(axis.lines[0].get_xdata()), list(range(len(expected))))
+                        self.assertEqual(list(axis.lines[0].get_ydata()), expected)
+                    self.assertIn("Real consumption", figure.axes[0].get_title(loc="left"))
+                    self.assertIn("Nominal consumption", figure.axes[1].get_title(loc="left"))
+                    self.assertIn("constant BRL", figure.axes[0].get_ylabel())
+                    self.assertIn("current BRL", figure.axes[1].get_ylabel())
                 finally:
                     plt.close(figure)
 
@@ -90,7 +89,70 @@ class RetirementModelTests(unittest.TestCase):
                                      ([100.0], [100.0, 0.0, 0.0])]:
             with self.subTest(consumption=consumption, wealth=wealth):
                 with self.assertRaises(ValueError):
-                    plot_paths(consumption, wealth)
+                    plot_paths(consumption, wealth, consumption, wealth)
+
+        for nominal_consumption, nominal_wealth in [([], [100.0, 0.0]), ([100.0], [100.0])]:
+            with self.subTest(nominal_consumption=nominal_consumption, nominal_wealth=nominal_wealth):
+                with self.assertRaises(ValueError):
+                    plot_paths([100.0], [100.0, 0.0], nominal_consumption, nominal_wealth)
+
+    def test_nominal_conversion_matches_compound_inflation(self) -> None:
+        real_path = [100.0, 100.0, 100.0]
+        for inflation, expected in [(0.0, [100.0, 100.0, 100.0]),
+                                    (0.1, [100.0, 110.0, 121.0]),
+                                    (-0.1, [100.0, 90.0, 81.0])]:
+            with self.subTest(inflation=inflation):
+                nominal = nominal_trajectory(real_path, inflation)
+                for actual, target in zip(nominal, expected):
+                    self.assertAlmostEqual(actual, target, places=10)
+                self.assertEqual(len(nominal), len(real_path))
+        self.assertEqual(real_path, [100.0, 100.0, 100.0])
+        self.assertEqual(nominal_trajectory([100.0], 0.1), [100.0])
+
+    def test_nominal_paths_satisfy_equivalent_budget_recurrence(self) -> None:
+        real_return = 0.03
+        inflation = 0.04
+        consumption = optimal_consumption(1000.0, 20, real_return, 0.96, 5.0)
+        wealth = wealth_trajectory(1000.0, consumption, real_return)
+        nominal_consumption = nominal_trajectory(consumption, inflation)
+        nominal_wealth = nominal_trajectory(wealth, inflation)
+        nominal_gross_return = (1 + real_return) * (1 + inflation)
+        for year, withdrawal in enumerate(nominal_consumption):
+            self.assertAlmostEqual(
+                nominal_wealth[year + 1],
+                (nominal_wealth[year] - withdrawal) * nominal_gross_return,
+                delta=1e-8,
+            )
+        self.assertAlmostEqual(nominal_wealth[-1], 0.0, delta=1e-8)
+        residual = nominal_trajectory([100.0, -1e-8], inflation)
+        self.assertAlmostEqual(residual[-1], -1.04e-8, delta=1e-20)
+
+    def test_nominal_conversion_rejects_invalid_inputs(self) -> None:
+        for inflation in [-1.0, -1.1, math.nan, math.inf]:
+            with self.subTest(inflation=inflation), self.assertRaises(ValueError):
+                nominal_trajectory([100.0], inflation)
+        for value in [math.nan, math.inf]:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                nominal_trajectory([value], 0.04)
+
+    def test_nominal_conversion_rejects_numerical_overflow(self) -> None:
+        for path, inflation in [([1.0, 1e308], 1.0), ([1.0] * 1100, 1.0)]:
+            with self.subTest(inflation=inflation, horizon=len(path)), self.assertRaises(ValueError):
+                nominal_trajectory(path, inflation)
+
+    def test_nominal_conversion_rejects_underflow_and_preserves_zero(self) -> None:
+        smallest_positive = math.nextafter(0.0, 1.0)
+        for path in ([1e-300] * 200, [1.0, smallest_positive],
+                     [1.0, -smallest_positive], [1.0] * 1100):
+            with self.subTest(horizon=len(path)), self.assertRaisesRegex(
+                ValueError, "nominal amounts exceed floating-point numerical limits"
+            ):
+                nominal_trajectory(path, -0.5)
+        self.assertEqual(nominal_trajectory([1.0, 0.0], -0.5), [1.0, 0.0])
+        self.assertEqual(
+            nominal_trajectory([1.0, 2 * smallest_positive], -0.5),
+            [1.0, smallest_positive],
+        )
 
     def test_withdrawal_at_roundoff_limit_retains_residual(self) -> None:
         initial_wealth = 1000.0

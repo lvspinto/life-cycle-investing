@@ -66,32 +66,69 @@ def wealth_trajectory(
     return wealth
 
 
-def plot_paths(consumption_path: Sequence[float], wealth: Sequence[float]) -> Figure:
-    """Plot T withdrawals and T+1 wealth observations on aligned yearly axes."""
-    if len(consumption_path) == 0 or len(wealth) != len(consumption_path) + 1:
+def nominal_trajectory(real_path: Sequence[float], inflation: float) -> list[float]:
+    """Convert time-zero purchasing power to current BRL at each yearly index."""
+    if not math.isfinite(inflation) or inflation <= -1:
+        raise ValueError("inflation must be finite and greater than -1")
+    if not all(math.isfinite(value) for value in real_path):
+        raise ValueError("real amounts must be finite")
+    nominal_path = []
+    try:
+        for year, value in enumerate(real_path):
+            price_level = (1 + inflation) ** year
+            nominal_value = value * price_level
+            if (
+                price_level <= 0
+                or not math.isfinite(nominal_value)
+                or (value != 0 and nominal_value == 0)
+            ):
+                raise ValueError("nominal amounts exceed floating-point numerical limits")
+            nominal_path.append(nominal_value)
+    except OverflowError as error:
+        raise ValueError("nominal amounts exceed floating-point numerical limits") from error
+    return nominal_path
+
+
+def plot_paths(
+    consumption_path: Sequence[float],
+    wealth: Sequence[float],
+    nominal_consumption_path: Sequence[float],
+    nominal_wealth: Sequence[float],
+) -> Figure:
+    """Plot real and nominal paths in columns, with consumption above wealth."""
+    if (
+        len(consumption_path) == 0
+        or len(wealth) != len(consumption_path) + 1
+        or len(nominal_consumption_path) != len(consumption_path)
+        or len(nominal_wealth) != len(wealth)
+    ):
         raise ValueError("provide T withdrawals and T+1 wealth observations for T >= 1")
 
-    figure, (consumption_axis, wealth_axis) = plt.subplots(
-        2, 1, sharex=True, figsize=(10, 7), layout="constrained"
+    figure, axes = plt.subplots(
+        2, 2, sharex=True, figsize=(14, 8), layout="constrained"
     )
     figure.suptitle("Retirement consumption and wealth", fontsize=16)
-    consumption_axis.plot(
-        range(len(consumption_path)), consumption_path,
-        color="tab:blue", marker="o", markersize=3, linewidth=2,
-    )
-    consumption_axis.set_title("Annual consumption — beginning-of-year withdrawals", loc="left")
-    consumption_axis.set_ylabel("Annual consumption (constant BRL)")
-
-    wealth_axis.plot(
-        range(len(wealth)), wealth,
-        color="teal", marker="o", markersize=3, linewidth=2,
-    )
-    wealth_axis.set_title("Opening wealth and terminal balance", loc="left")
-    wealth_axis.set_ylabel("Wealth (constant BRL)")
-    wealth_axis.set_xlabel("Year since retirement (t)")
-    wealth_axis.set_xlim(0, len(consumption_path))
-    wealth_axis.xaxis.set_major_locator(MaxNLocator(integer=True))
-    for axis in (consumption_axis, wealth_axis):
+    for column, (consumption, balances, basis, units) in enumerate([
+        (consumption_path, wealth, "Real", "constant BRL"),
+        (nominal_consumption_path, nominal_wealth, "Nominal", "current BRL"),
+    ]):
+        consumption_axis, wealth_axis = axes[:, column]
+        consumption_axis.plot(
+            range(len(consumption)), consumption,
+            color="tab:blue", marker="o", markersize=3, linewidth=2,
+        )
+        consumption_axis.set_title(f"{basis} consumption — beginning-of-year withdrawals", loc="left")
+        consumption_axis.set_ylabel(f"Annual consumption ({units})")
+        wealth_axis.plot(
+            range(len(balances)), balances,
+            color="teal", marker="o", markersize=3, linewidth=2,
+        )
+        wealth_axis.set_title(f"{basis} opening wealth and terminal balance", loc="left")
+        wealth_axis.set_ylabel(f"Wealth ({units})")
+        wealth_axis.set_xlabel("Year since retirement (t)")
+    for axis in axes.flat:
+        axis.set_xlim(0, len(consumption_path))
+        axis.xaxis.set_major_locator(MaxNLocator(integer=True))
         axis.yaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
         axis.grid(alpha=0.25)
         axis.spines[["top", "right"]].set_visible(False)
@@ -105,11 +142,10 @@ def main() -> None:
     horizon = 30
     # Return options: keep exactly one assignment active.
     # real_return = 0.08  # projection from november 2026 focus to year 2027
-    # Simplified adjustment of an assumed real return; not an explicit tax model.
+    # Exact inflation adjustment; taxes are excluded throughout the model.
     nominal_return = 0.10
     inflation = 0.04
-    tax_rate = 0.15
-    real_return = (nominal_return - inflation) * (1 - tax_rate)
+    real_return = (1 + nominal_return) / (1 + inflation) - 1
 
     # Discount factor options: keep exactly one assignment active.
     # Constant-consumption benchmark: beta * (1 + real_return) = 1.
@@ -125,15 +161,19 @@ def main() -> None:
         initial_wealth, horizon, real_return, discount_factor, risk_aversion
     )
     wealth = wealth_trajectory(initial_wealth, consumption_path, real_return)
-    print("Synthetic retirement example — amounts in constant BRL")
+    nominal_consumption_path = nominal_trajectory(consumption_path, inflation)
+    nominal_wealth = nominal_trajectory(wealth, inflation)
+    print("Synthetic retirement example — real amounts in constant BRL; nominal amounts in current BRL")
     print("Withdrawals occur at the beginning of each year.")
+    print("Taxes are excluded from investment returns and withdrawals.")
     print(f"Real return: {real_return:.2%}; beta: {discount_factor:.6f}; gamma: {risk_aversion:g}")
-    print(f"{'Year':>4} {'Opening wealth':>18} {'Consumption':>18}")
+    print(f"Inflation: {inflation:.2%}; Real Wealth is measured before each withdrawal, in constant BRL.")
+    print(f"{'Year':>4} {'Real Wealth':>18} {'Real Consumption':>18} {'Nominal Consumption':>20}")
     for year, withdrawal in enumerate(consumption_path):
-        print(f"{year:4d} {wealth[year]:18,.2f} {withdrawal:18,.2f}")
-    print(f"Terminal wealth: {wealth[-1]:.8f}")
+        print(f"{year:4d} {wealth[year]:18,.2f} {withdrawal:18,.2f} {nominal_consumption_path[year]:20,.2f}")
+    print(f"Terminal wealth (constant BRL): {wealth[-1]:.8f}")
     print("Fixed horizon and certain returns omit longevity and investment risks.")
-    figure = plot_paths(consumption_path, wealth)
+    figure = plot_paths(consumption_path, wealth, nominal_consumption_path, nominal_wealth)
     figure.savefig("retirement_paths.png", dpi=150)
     print("Chart saved to retirement_paths.png")
     plt.show()
