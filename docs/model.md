@@ -1,44 +1,52 @@
-# Economic model — approved initial version
+# Economic model
 
-The formulation and analytical implementation approach were approved on 2026-11-25.
+The initial formulation and analytical approach were approved on 2026-11-25. The indexed income extension was approved on 2026-12-07.
 
 ## Scope
-A deterministic retirement consumption problem inspired by the intertemporal structure of CGM, without replicating the full paper. One representative household, available liquid wealth, no external income, a known finite horizon, constant real return, no taxes, costs, or bequest motive. Withdrawals occur at the beginning of each year. All amounts are expressed in Brazilian reais at constant purchasing power.
+A deterministic retirement consumption problem inspired by the intertemporal structure of CGM. One representative household has liquid wealth, optional inflation-indexed income, a known finite horizon, and a constant real investment return. Taxes, transaction costs, and a bequest motive are excluded. Income and consumption occur at the beginning of each year, with income available before consumption. Calculations use Brazilian reais at constant purchasing power.
 
-Taxes are excluded from both investment returns and withdrawals. Each withdrawal equals available consumption; the model does not track acquisition costs, taxable gains, holding periods, or tax liabilities. This simplification was reaffirmed on 2026-12-01, replacing the earlier exploratory 15% adjustment to the return in `main()`.
+Taxes are excluded from investment returns, income, and withdrawals. The model tracks financial wealth and consumption directly. If income exceeds consumption, the surplus is invested. If consumption exceeds income, the difference is withdrawn from wealth.
 
 ## Formulation
 For t = 0,...,T-1, choose C_t to maximize
 
 $$\sum_{t=0}^{T-1}\beta^t u(C_t),\qquad u(C)=\frac{C^{1-\gamma}}{1-\gamma}$$
 
-For gamma = 1, use u(C) = log(C). Assume gamma > 0, 0 < beta <= 1, W_0 > 0, T is a positive integer, and r > -1.
+For gamma = 1, use u(C) = log(C). Assume gamma > 0, 0 < beta <= 1, T is a positive integer, and r > -1. Initial wealth and annual income are nonnegative, with at least one positive.
 
-$$W_{t+1}=(W_t-C_t)(1+r),\qquad 0<C_t\le W_t,\qquad W_T=0.$$
+$$W_{t+1}=(W_t+Y-C_t)(1+r),\qquad 0<C_t\le W_t+Y,\qquad W_T=0.$$
 
-W_t is wealth before withdrawal; C_t is annual consumption; r is the real return; beta is the intertemporal discount factor; gamma is relative risk aversion under CRRA utility (`risk_aversion` in code); T is the number of withdrawals. In this deterministic model, gamma controls intertemporal consumption smoothing, with elasticity of intertemporal substitution equal to 1/gamma. The terminal condition follows from increasing utility and the absence of a bequest motive.
+$W_t$ is opening financial wealth before income, $Y$ is constant real annual income (`annual_income`), $C_t$ is consumption, and $r$ is the real return. The discount factor is $\beta$, $\gamma$ is relative risk aversion under CRRA utility (`risk_aversion`), and $T$ is the number of consumption years. In the deterministic case, $\gamma$ controls consumption smoothing through the elasticity of intertemporal substitution $1/\gamma$. The terminal condition follows from increasing utility and the absence of a bequest motive.
 
 ## Analytical benchmark
 From the Euler equation, for an interior solution:
 
 $$C_{t+1}/C_t=g=[\beta(1+r)]^{1/\gamma}.$$
 
-The present-value budget constraint implies
+When the no-borrowing constraint allows this growth path through the entire horizon, the present-value budget gives
 
-$$C_0=\frac{W_0}{\sum_{t=0}^{T-1}(g/(1+r))^t},\qquad C_t=C_0g^t.$$
+$$C_0=\frac{W_0+Y\sum_{t=0}^{T-1}(1+r)^{-t}}{\sum_{t=0}^{T-1}(g/(1+r))^t},\qquad C_t=C_0g^t.$$
 
 Consumption is constant when beta(1+r)=1. In this case, for nonzero r:
 
-$$C_0=\frac{W_0 r}{(1+r)[1-(1+r)^{-T}]}.$$
+$$C_0=Y+\frac{W_0 r}{(1+r)[1-(1+r)^{-T}]}.$$
 
-For r=0 and constant consumption, C_0=W_0/T. Using the sum directly is a simple alternative that avoids singularities in the closed-form expression.
+For r=0 and constant consumption, C_0=Y+W_0/T. Evaluating the finite sums directly also covers this case.
+
+### When the borrowing constraint binds
+
+At the start of a segment, let $W$ be opening wealth and measure $j$ from that year. If consumption grows at $g$ for the first $k$ years of the segment, its initial level cannot exceed
+
+$$\frac{W+Y\sum_{j=0}^{k-1}(1+r)^{-j}}{\sum_{j=0}^{k-1}(g/(1+r))^j}.$$
+
+The smallest bound over all remaining lengths determines the initial consumption and the end of the segment. All earlier budgets are feasible by construction, and wealth reaches zero at the selected endpoint. If years remain, start again with zero financial wealth and the next income payment. The Euler equation holds within each segment. At a binding boundary, the initial consumption scale for the next segment, rebased to the same starting year, can only increase. A lower scale would have made a longer prefix more restrictive. This gives the Euler inequality for the no-borrowing constraint. Concavity of utility and the linear budget make these conditions sufficient for optimality.
 
 ## Nominal presentation
-The optimization remains in constant purchasing power. For presentation, constant annual inflation pi > -1 defines a price index P_t = (1 + pi)^t with P_0 = 1. Nominal consumption and wealth are:
+The optimization uses constant purchasing power. Annual inflation pi > -1 defines a price index P_t = (1 + pi)^t with P_0 = 1. The first income payment equals `annual_income` in current BRL. Later payments are indexed along with the other amounts.
 
-$$C_t^{nominal}=C_t(1+\pi)^t,\qquad W_t^{nominal}=W_t(1+\pi)^t.$$
+$$Y_t^{nominal}=Y(1+\pi)^t,\qquad C_t^{nominal}=C_t(1+\pi)^t,\qquad W_t^{nominal}=W_t(1+\pi)^t.$$
 
-This is a change of monetary units applied after optimization. Both series coincide with their real counterparts at t=0. Consumption ends at t=T-1, while wealth includes t=T; terminal roundoff residuals are multiplied by the same price index rather than forced to zero. Zero inflation leaves the paths unchanged; negative inflation above -1 is supported.
+This conversion is applied after optimization. Nominal income, consumption, and wealth equal their real counterparts at t=0. Income and consumption end at t=T-1, while wealth includes t=T. The same price index applies to any terminal roundoff residual. Zero inflation leaves the paths unchanged, and negative inflation above -1 is supported.
 
 For nominal return i > -1 and inflation pi > -1, the exact real return is:
 
@@ -53,19 +61,19 @@ A fixed regression scenario uses W_0 = BRL 1,000,000, T = 30, r = 0.051, beta = 
 
 The original constant-consumption benchmark uses the same wealth and horizon, r = 0.03, and beta = 1/(1+r). It yields approximately BRL 49,533.26 per withdrawal for any gamma > 0. This is the scenario recorded in the roadmap's 2026-11-25 implementation status. Both scenarios use synthetic inputs; neither is a household calibration or a replication of a cited paper.
 
-The fixed regression return of 5.1% is retained as an independent synthetic input, not as a tax-adjusted return or the current demonstration setting. The saved README example uses the exact real-return conversion above and beta = 1/(1+r), without taxes.
+The original benchmarks and the saved README example use zero income. A binding two-year example uses BRL 10 of starting wealth, BRL 40 of annual income, zero return, beta = 0.25, and log utility. The terminal budget alone gives BRL 72 and BRL 18 of consumption. The first year's resources cap spending at BRL 50, so the feasible optimum is BRL 50 and BRL 40.
 
-## Initial validation
-Check T=1, r=0 and beta=1, constant consumption when beta(1+r)=1 (within the parameter domain), growth consistent with the Euler equation, present value of withdrawals equal to W_0, nonnegative wealth, and approximately zero terminal wealth. Use explicit numerical tolerances. Validate invalid inputs.
+## Validation
+Tests cover the zero-income benchmarks, the annuity benchmark with income, the Euler equation when liquidity is available, binding budgets, saving an income surplus, the nominal budget recurrence, and invalid inputs. The present value of consumption equals opening wealth plus the present value of income. Wealth is nonnegative within roundoff tolerance and terminal wealth is approximately zero.
 
 ## Implementation
-`optimal_consumption` in `main.py` evaluates the analytical solution using a finite sum with `math.fsum`. `wealth_trajectory` independently applies the budget recurrence. Both functions return data without external effects and use only the Python standard library. No numerical optimizer is needed.
+`optimal_consumption` finds the binding prefix for each segment and evaluates its budget using `math.fsum`. `wealth_trajectory` independently applies the budget recurrence. Both functions are pure and use only the Python standard library. Their keyword argument `annual_income` defaults to zero.
 
-`nominal_trajectory` is a pure function that converts a real path to current BRL using constant annual inflation. Inputs must be finite, inflation must exceed -1, and numerically unrepresentable price levels or nominal values raise `ValueError`. `main()` stores the converted paths in `nominal_consumption_path` and `nominal_wealth`. The printed table labels opening wealth in constant BRL as `Real Wealth` and labels the consumption columns `Real Consumption` and `Nominal Consumption`.
+`nominal_trajectory` converts a real path to current BRL using constant annual inflation. Inputs must be finite, inflation must exceed -1, and numerically unrepresentable price levels or nominal values raise `ValueError`. `main()` converts income, consumption, and wealth and prints nominal income alongside real and nominal consumption and real opening wealth.
 
 `plot_paths` receives all four paths and builds a two-by-two Matplotlib figure: real values on the left, nominal values on the right, consumption above wealth. Panels have independent monetary scales and share the time axis. Consumption has T observations at t=0,...,T-1; wealth has T+1 observations at t=0,...,T, including the terminal residual. `main()` orchestrates the example, prints the results, saves `retirement_paths.png`, and requests interactive display. Plotting does not change the calculation functions or their results. Matplotlib is recorded in `requirements.txt`.
 
-Tests use absolute tolerances of BRL 1e-8 for budget and terminal residuals in BRL 1,000 examples and the fixed BRL 1,000,000 regression scenario. Test inputs are defined in `test_main.py`; tests call the calculation and plotting functions directly without executing `main()`. The trajectory permits withdrawal roundoff up to 1e-10 times initial wealth and retains the resulting residual. Boundary tests accept a withdrawal at this limit and reject the next representable float above it. This tolerance is numerical, not permission for economic borrowing. Inputs must be finite and satisfy the parameter domain; calculations that overflow or produce nonpositive or nonfinite consumption raise `ValueError`.
+Tests use fixed inputs in `test_main.py` and call calculation and plotting functions directly. Budget and terminal checks in the main benchmarks use an absolute tolerance of BRL 1e-8. The wealth recurrence permits consumption roundoff up to 1e-10 times the larger of initial wealth and annual income, retaining the resulting residual. After the first year, a positive return can compound roundoff in the recurrence. If the recurrence reports a shortfall above the tolerance, `wealth_trajectory` sums net cash flows to date in present value with `math.fsum`, then converts the balance back to the spending year's units and applies the same tolerance. Inputs must be finite and satisfy the parameter domain. Calculations that overflow or produce nonpositive or nonfinite consumption raise `ValueError`.
 
 ## Limitations
 A fixed horizon and certain returns do not represent longevity risk, unexpected inflation, sequence-of-returns risk, or extraordinary expenses. The model does not determine a safe withdrawal amount for real-world use. For a couple, joint survival and expenses following the death of one spouse are relevant limitations of the current simplification. Do not calibrate household-specific parameters without approval. Consult the original papers before attributing specific assumptions to their authors.

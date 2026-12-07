@@ -3,7 +3,7 @@
 A research-oriented Python project inspired by Cocco, Gomes, and Maenhout (2005), *Consumption and Portfolio Choice over the Life Cycle* (CGM). It explores household consumption and investment decisions over the life cycle through transparent economic assumptions, analytical benchmarks, and automated tests.
 
 ## Initial use case
-The initial scope is a deterministic retirement consumption model with a fixed planning horizon, constant real investment returns, and no external income. The analytical solution and wealth trajectory are implemented with automated checks against analytical benchmarks and budget invariants. This is not a validated financial advisory tool.
+The model covers deterministic retirement consumption with a fixed planning horizon, constant real investment returns, and optional inflation-indexed income. Automated tests check the analytical solution and wealth trajectory against benchmarks and budget invariants. This is not a validated financial advisory tool.
 
 ## Basic model
 
@@ -18,34 +18,34 @@ u(C)=\begin{cases}
 \end{cases}
 $$
 
-Withdrawals occur at the beginning of each year, subject to:
+The household receives income and then consumes at the beginning of each year, subject to:
 
 $$
-W_{t+1}=(W_t-C_t)(1+r),\qquad 0<C_t\le W_t,\qquad W_T=0.
+W_{t+1}=(W_t+Y-C_t)(1+r),\qquad 0<C_t\le W_t+Y,\qquad W_T=0.
 $$
 
-Here $W_t$ is wealth before withdrawal, $C_t$ is annual consumption, $r$ is the constant real return, $\beta$ is the discount factor, and $\gamma$ controls consumption smoothing through an elasticity of intertemporal substitution of $1/\gamma$. The parameter domain is $W_0>0$, $T$ a positive integer, $r>-1$, $0<\beta\le1$, and $\gamma>0$.
+Here $W_t$ is wealth before income is received, $Y$ is constant real annual income, $C_t$ is annual consumption, $r$ is the constant real return, and $\beta$ is the discount factor. The elasticity of intertemporal substitution is $1/\gamma$. Initial wealth and income must be nonnegative, with at least one positive. The horizon $T$ is a positive integer, $r>-1$, $0<\beta\le1$, and $\gamma>0$.
 
-The household has a known horizon, no external income, and no bequest motive; the model excludes uncertainty, taxes, and transaction costs. No tax is deducted from investment returns or withdrawals, so each withdrawal is entirely available for consumption. Monetary values are in constant BRL. See [the full economic specification](docs/model.md) for the derivation, analytical solution, validation criteria, and limitations.
+The model assumes a known horizon and excludes uncertainty, taxes, transaction costs, and a bequest motive. Calculations use constant BRL. See [the full economic specification](docs/model.md) for the derivation, analytical solution, validation criteria, and limitations.
 
 ## Example output
 
 ![Real and nominal retirement consumption and wealth over 30 years](docs/images/retirement_paths_example.png)
 
-Synthetic example: initial wealth of BRL 1,000,000, 30 beginning-of-year withdrawals, a nominal return of 10%, annual inflation of 4%, gamma = 5, and beta = 1 / (1 + r). The exact inflation adjustment gives a real return r of approximately 5.7692%; see [the conversion formula](docs/model.md#nominal-presentation). Taxes are excluded. Real consumption is constant; nominal consumption rises with inflation. These inputs are illustrative, not a household calibration.
+Synthetic example with zero recurring income, initial wealth of BRL 1,000,000, 30 years of consumption, a nominal return of 10%, annual inflation of 4%, gamma = 5, and beta = 1 / (1 + r). The exact inflation adjustment gives a real return of approximately 5.7692%. Real consumption is constant and nominal consumption rises with inflation. See [the conversion formula](docs/model.md#nominal-presentation).
 
 This image is a saved documentation example and does not update when the exploratory parameters in `main()` change. To refresh it intentionally, set the parameters for the desired synthetic example in `main()`, run the program, copy `retirement_paths.png` to `docs/images/retirement_paths_example.png`, and update this caption to match. The generated root-level PNG remains ignored by Git.
 
 ## Run and validate
-Install the plotting dependency in the project virtual environment with `.venv/bin/python -m pip install -r requirements.txt`. Run `.venv/bin/python main.py` for a synthetic example with beginning-of-year withdrawals. It prints the results, saves `retirement_paths.png` in the current working directory (overwriting the previous chart), and displays the figure when an interactive graphics backend is available. Close the figure window to finish execution. Economic calculations use the Python standard library; plotting uses Matplotlib. The project has been checked under Python 3.12.3.
+Install the plotting dependency in the project virtual environment with `.venv/bin/python -m pip install -r requirements.txt`. Run `.venv/bin/python main.py` for a synthetic retirement example. It prints the results, saves `retirement_paths.png` in the current working directory (overwriting the previous chart), and displays the figure when an interactive graphics backend is available. Close the figure window to finish execution. Economic calculations use the Python standard library, and plotting uses Matplotlib. The project has been checked under Python 3.12.3.
 
 Run `.venv/bin/python -m unittest -v` for the automated tests. For an environment without a graphical display, use `MPLBACKEND=Agg .venv/bin/python main.py` to generate the PNG, or `MPLBACKEND=Agg .venv/bin/python -m unittest -v` to run tests. This backend renders files without opening a window.
 
 Tests use fixed synthetic inputs defined in `test_main.py`, independently of the exploratory parameters selected in `main()`.
 
-The entry point runs a synthetic example using the parameters defined in `main()`. Adjust these parameters to explore consumption and wealth trajectories. These illustrative inputs are not a household calibration. Floating-point terminal residuals are retained rather than forced to zero; extreme parameters outside numerical limits raise an error.
+Set `annual_income` in `main()` to the first year's total income in BRL. Subsequent nominal payments adjust with inflation. Use `0.0` to run the model without income. Adjust the other parameters in `main()` to explore consumption and wealth trajectories. The program retains floating-point terminal residuals and raises an error for parameters outside numerical limits.
 
-The chart has four panels with independent monetary scales and a shared yearly time axis. The left column shows real values in constant BRL; the right shows nominal values in current BRL. Annual consumption is on the top row at t=0,...,T-1; opening wealth and terminal wealth are on the bottom row at t=0,...,T. Nominal amounts equal real amounts multiplied by `(1 + inflation) ** t`, using the constant annual inflation defined in `main()`. The table prints `Real Wealth` (before each withdrawal), `Real Consumption`, and `Nominal Consumption`. The terminal point is retained, including any floating-point residual; no consumption observation is added at t=T. The illustrative scenarios are documented in [the model specification](docs/model.md#illustrative-scenarios).
+The chart has four panels with independent monetary scales and a shared yearly time axis. The left column shows constant BRL and the right shows current BRL. Annual consumption occupies the top row at t=0,...,T-1. Opening wealth and terminal wealth occupy the bottom row at t=0,...,T. Nominal amounts equal real amounts multiplied by `(1 + inflation) ** t`. The table shows opening wealth before each income payment, real and nominal consumption, and nominal income. See [the illustrative scenarios](docs/model.md#illustrative-scenarios).
 
 ## Organization
 - `main.py`: application entry point. Run `python main.py` from the repository root using the project virtual environment.
